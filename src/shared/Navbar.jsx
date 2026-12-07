@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 
 const navItems = [
   { label: 'About', to: '/#about' },
@@ -14,6 +14,86 @@ const navItems = [
 function Navbar({ theme, onToggleTheme }) {
   const isDarkTheme = theme === 'dark'
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
+  const { hash, pathname } = useLocation()
+  const [activeHash, setActiveHash] = useState(hash || '#about')
+  const navListRef = useRef(null)
+  const navLinkRefs = useRef({})
+  const scrollLockUntilRef = useRef(0)
+  const [indicatorStyle, setIndicatorStyle] = useState({ left: 0, width: 0, opacity: 0 })
+
+  useEffect(() => {
+    if (hash) {
+      setActiveHash(hash)
+      scrollLockUntilRef.current = Date.now() + 800
+    }
+  }, [hash])
+
+  useEffect(() => {
+    if (pathname !== '/') return
+
+    const sectionIds = navItems.map((item) => item.to.split('#')[1])
+    let rafId = null
+
+    const updateActiveOnScroll = () => {
+      rafId = null
+      if (Date.now() < scrollLockUntilRef.current) return
+      const atBottom =
+        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 8
+
+      if (atBottom) {
+        setActiveHash(`#${sectionIds[sectionIds.length - 1]}`)
+        return
+      }
+
+      const offset = 140
+      let currentId = sectionIds[0]
+
+      for (const id of sectionIds) {
+        const el = document.getElementById(id)
+        if (!el) continue
+        if (el.getBoundingClientRect().top <= offset) {
+          currentId = id
+        }
+      }
+
+      setActiveHash(`#${currentId}`)
+    }
+
+    const handleScroll = () => {
+      if (rafId !== null) return
+      rafId = window.requestAnimationFrame(updateActiveOnScroll)
+    }
+
+    updateActiveOnScroll()
+    window.addEventListener('scroll', handleScroll, { passive: true })
+
+    return () => {
+      window.removeEventListener('scroll', handleScroll)
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId)
+      }
+    }
+  }, [pathname])
+
+  useLayoutEffect(() => {
+    const updateIndicator = () => {
+      const listEl = navListRef.current
+      const activeEl = navLinkRefs.current[activeHash]
+      if (!listEl || !activeEl) return
+
+      const listRect = listEl.getBoundingClientRect()
+      const activeRect = activeEl.getBoundingClientRect()
+      setIndicatorStyle({
+        left: activeRect.left - listRect.left,
+        width: activeRect.width,
+        opacity: 1,
+      })
+    }
+
+    updateIndicator()
+    window.addEventListener('resize', updateIndicator)
+    return () => window.removeEventListener('resize', updateIndicator)
+  }, [activeHash])
 
   const handleMobileMenuToggle = () => {
     setIsMobileMenuOpen((currentState) => !currentState)
@@ -57,14 +137,32 @@ function Navbar({ theme, onToggleTheme }) {
       </div>
 
       <div className="navbar-end gap-3">
-        <ul className="hidden items-center gap-6 px-1 text-sm uppercase tracking-[0.16em] lg:flex">
-          {navItems.map((item) => (
-            <li key={item.label}>
-              <Link to={item.to} className="nav-link">
-                {item.label}
-              </Link>
-            </li>
-          ))}
+        <ul
+          ref={navListRef}
+          className="nav-list relative hidden items-center gap-4 px-1 text-sm uppercase tracking-[0.16em] lg:flex"
+        >
+          <span className="nav-water-drop" style={indicatorStyle} aria-hidden="true" />
+          {navItems.map((item) => {
+            const itemHash = `#${item.to.split('#')[1]}`
+            const isActive = itemHash === activeHash
+            return (
+              <li key={item.label}>
+                <Link
+                  ref={(el) => {
+                    navLinkRefs.current[itemHash] = el
+                  }}
+                  to={item.to}
+                  onClick={() => {
+                    scrollLockUntilRef.current = Date.now() + 800
+                    setActiveHash(itemHash)
+                  }}
+                  className={`nav-link ${isActive ? 'nav-link--active' : ''}`}
+                >
+                  {item.label}
+                </Link>
+              </li>
+            )
+          })}
         </ul>
 
         <button
